@@ -23,6 +23,8 @@ export const Image = ({ imgProps: e, onChange, reload }: ImageProps) => {
     const offset = useRef({
         x: 0,
         y: 0,
+        parentX: 0,
+        parentY: 0,
     });
 
     useEffect(() => {
@@ -33,11 +35,14 @@ export const Image = ({ imgProps: e, onChange, reload }: ImageProps) => {
         ev.stopPropagation();
 
         const rect = ref.current?.getBoundingClientRect();
-        if (!rect) return;
+        const parentRect = ref.current?.parentElement?.getBoundingClientRect();
+        if (!rect || !parentRect) return;
 
         offset.current = {
             x: ev.clientX - rect.left,
             y: ev.clientY - rect.top,
+            parentX: parentRect.left,
+            parentY: parentRect.top,
         };
 
         setIsDragging(true);
@@ -49,8 +54,8 @@ export const Image = ({ imgProps: e, onChange, reload }: ImageProps) => {
 
         const onPointerMove = (ev: PointerEvent) => {
             setCoords({
-                x: ev.clientX - offset.current.x,
-                y: ev.clientY - offset.current.y,
+                x: ev.clientX - offset.current.x - offset.current.parentX,
+                y: ev.clientY - offset.current.y - offset.current.parentY,
             });
         };
 
@@ -58,8 +63,8 @@ export const Image = ({ imgProps: e, onChange, reload }: ImageProps) => {
             setIsDragging(false);
             onChange({
                 ...e,
-                x: ev.clientX - offset.current.x,
-                y: ev.clientY - offset.current.y,
+                x: ev.clientX - offset.current.x - offset.current.parentX,
+                y: ev.clientY - offset.current.y - offset.current.parentY,
             });
         };
 
