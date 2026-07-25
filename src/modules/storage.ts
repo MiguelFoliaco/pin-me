@@ -71,3 +71,11 @@ export function updateRefermces(image: ReferenceImage): void {
     references[index] = image
     saveReferences(references)
 }
+
+export function deleteReference(id: string): void {
+    const references = loadReferences()
+    const index = references.findIndex((ref) => ref.id === id)
+    if (index === -1) return
+    references.splice(index, 1)
+    saveReferences(references)
+}

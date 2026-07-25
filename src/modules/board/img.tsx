@@ -1,17 +1,20 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import type { ReferenceImage } from '../types';
-import { Move, X } from 'lucide-react';
-import { updateRefermces } from '../storage';
+import { Delete, FlipHorizontal, FlipVertical, RotateCw, } from 'lucide-react';
+import { deleteReference, } from '../storage';
 
 type ImageProps = {
     imgProps: ReferenceImage;
+    onChange: (image: ReferenceImage) => void;
+    reload: () => void;
 };
 
-export const Image = ({ imgProps: e }: ImageProps) => {
+export const Image = ({ imgProps: e, onChange, reload }: ImageProps) => {
     const [coords, setCoords] = useState({
         x: e.x,
         y: e.y,
     });
+    const [filters, setFilters] = useState({ grayscale: e.grayscale, mirror: e.mirror, rotation: e.rotation });
 
     const [isDragging, setIsDragging] = useState(false);
 
@@ -22,30 +25,22 @@ export const Image = ({ imgProps: e }: ImageProps) => {
         y: 0,
     });
 
-    const onToggleDragging = () => {
-        if (isDragging) {
-            updateRefermces({
-                ...e,
-                x: coords.x,
-                y: coords.y,
-            });
-        }
+    useEffect(() => {
+        setCoords({ x: e.x, y: e.y });
+    }, [e.x, e.y]);
 
-        setIsDragging((prev) => !prev);
-    };
-
-    const onPointerDown = (ev: React.PointerEvent<HTMLDivElement>) => {
+    const onPointerDown = (ev: ReactPointerEvent<HTMLDivElement>) => {
         ev.stopPropagation();
 
-        if (!isDragging) return;
-
-        const rect = ref.current!.getBoundingClientRect();
+        const rect = ref.current?.getBoundingClientRect();
+        if (!rect) return;
 
         offset.current = {
             x: ev.clientX - rect.left,
             y: ev.clientY - rect.top,
         };
 
+        setIsDragging(true);
         ref.current?.setPointerCapture(ev.pointerId);
     };
 
@@ -59,12 +54,30 @@ export const Image = ({ imgProps: e }: ImageProps) => {
             });
         };
 
+        const onPointerUp = (ev: PointerEvent) => {
+            setIsDragging(false);
+            onChange({
+                ...e,
+                x: ev.clientX - offset.current.x,
+                y: ev.clientY - offset.current.y,
+            });
+        };
+
         window.addEventListener('pointermove', onPointerMove);
+        window.addEventListener('pointerup', onPointerUp);
 
         return () => {
             window.removeEventListener('pointermove', onPointerMove);
+            window.removeEventListener('pointerup', onPointerUp);
         };
-    }, [isDragging]);
+    }, [isDragging, e, onChange]);
+
+
+    const onDelete = () => {
+        deleteReference(e.id);
+        reload();
+
+    }
 
     return (
         <div
@@ -76,29 +89,59 @@ export const Image = ({ imgProps: e }: ImageProps) => {
                 top: coords.y,
                 width: 'fit-content',
                 height: 'fit-content',
-                cursor: isDragging ? 'grab' : 'default',
+                cursor: isDragging ? 'grabbing' : 'grab',
             }}
         >
             <div className="relative">
                 <img
+                    className='transition-all'
                     src={e.src}
                     width={300}
                     draggable={false}
                     style={{
                         userSelect: 'none',
                         pointerEvents: isDragging ? 'none' : 'auto',
-                        transform: `rotate(${e.rotation}deg) scaleX(${e.mirror ? -1 : 1})`,
-                        filter: `grayscale(${e.grayscale ? 1 : 0})`,
+                        transform: `rotate(${filters.rotation}deg) scaleX(${filters.mirror ? -1 : 1})`,
+                        filter: `grayscale(${filters.grayscale ? 1 : 0})`,
                     }}
                 />
 
                 <button
                     onPointerDown={(e) => e.stopPropagation()}
-                    onClick={onToggleDragging}
-                    className="absolute top-2 right-2 btn btn-circle btn-sm btn-info"
+                    className="absolute opacity-20 hover:opacity-100 top-2 right-2 btn btn-circle btn-sm btn-error"
+                    type="button"
+                    onClick={onDelete}
                 >
-                    {isDragging ? <X size={16} /> : <Move size={16} />}
+                    <Delete />
                 </button>
+
+                <div className='bottom-0 gap-2 bg-base-100  w-full h-fit flex items-center p-2'>
+                    <button
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            setFilters({ ...filters, grayscale: !filters.grayscale })
+                        }} className='btn cursor-pointer btn-circle btn-sm btn-outline'>
+                        <span className={`w-4 h-4 transition-colors rounded-full bg-linear-to-tr ${filters.grayscale ? 'from-blue-500 to-pink-500' : 'from-black to-white'}`} />
+                    </button>
+                    <button
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            setFilters({ ...filters, mirror: !filters.mirror })
+                        }} className='btn cursor-pointer btn-circle btn-sm btn-outline'>
+                        <FlipHorizontal className='w-4 h-4' />
+                    </button>
+                    <button
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            setFilters({ ...filters, rotation: (filters.rotation ?? 0) + 90 })
+                        }} className='btn cursor-pointer btn-circle btn-sm btn-outline'>
+                        <RotateCw className='w-4 h-4' />
+                    </button>
+
+                </div>
             </div>
         </div>
     );

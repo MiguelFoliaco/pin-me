@@ -1,7 +1,7 @@
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useDrag } from './hooks/use-drag';
-import { createReferenceFromFile, getImageFiles } from '../clipboard';
+import { createReferenceFromFile } from '../clipboard';
 import { loadReferences, saveReferences } from '../storage';
 import type { ReferenceImage } from '../types';
 import { Image } from './img';
@@ -9,39 +9,44 @@ import { Image } from './img';
 const CANVAS_WIDTH = 5000;
 const CANVAS_HEIGHT = 5000;
 
-
-
 export function Studio() {
-
     const { position, onPointerDown, onPointerMove, onPointerUp } = useDrag({ cHeight: CANVAS_HEIGHT, cWidth: CANVAS_WIDTH });
     const [images, setImages] = useState<ReferenceImage[]>([]);
 
     useEffect(() => {
-
-
-        document.addEventListener('paste', (e) => {
+        const onPaste = (e: ClipboardEvent) => {
             const files = e.clipboardData?.files;
             if (files) {
-                getImageFiles(files)
-                    .forEach(async (file, i) => {
-                        const referenceImage = await createReferenceFromFile(file, i);
-                        if (!referenceImage) return
-                        const newArray = [...loadReferences(), referenceImage]
-                        saveReferences(newArray)
-                        setImages(newArray)
-                    })
+                Array.from(files).forEach(async (file, i) => {
+                    const referenceImage = await createReferenceFromFile(file, i);
+                    if (!referenceImage) return;
+                    setImages((current) => {
+                        const next = [...current, referenceImage];
+                        saveReferences(next);
+                        return next;
+                    });
+                });
             }
-        })
-    }, [])
+        };
+
+        document.addEventListener('paste', onPaste);
+        return () => document.removeEventListener('paste', onPaste);
+    }, []);
 
     useEffect(() => {
-        const _images = loadReferences()
+        const _images = loadReferences();
         if (_images.length) {
-            setImages(_images)
+            setImages(_images);
         }
-    }, [])
+    }, []);
 
-
+    const handleChangeImage = useCallback((nextImage: ReferenceImage) => {
+        setImages((current) => {
+            const next = current.map((img) => (img.id === nextImage.id ? nextImage : img));
+            saveReferences(next);
+            return next;
+        });
+    }, []);
 
     return (
         <div
@@ -61,11 +66,9 @@ export function Studio() {
                     willChange: 'transform',
                 }}
             >
-                {
-                    images.map(e => (
-                        <Image imgProps={e} key={e.id} />
-                    ))
-                }
+                {images.map((e) => (
+                    <Image imgProps={e} reload={() => setImages(loadReferences())} key={e.id} onChange={handleChangeImage} />
+                ))}
             </div>
         </div>
     );
