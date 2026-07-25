@@ -8,7 +8,7 @@ export const Header = () => {
                 <PinGradient className="w-8 h-8" />
                 <p className="text-lg font-semibold ml-2">PinMe</p>
             </div>
-            <button className="btn btn-sm btn-secondary">Clear all</button>
+            {/* <button className="btn btn-sm btn-secondary">Clear all</button> */}
         </div>
     )
 }
