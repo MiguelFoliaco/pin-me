@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import type { ReferenceImage } from '../types';
-import { Delete, FlipHorizontal, FlipVertical, RotateCw, } from 'lucide-react';
+import { Delete, FlipHorizontal, RotateCw, } from 'lucide-react';
 import { deleteReference, } from '../storage';
 
 type ImageProps = {
