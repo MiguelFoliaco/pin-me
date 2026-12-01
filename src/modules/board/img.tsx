@@ -1,24 +1,61 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import type { ReferenceImage } from '../types';
 import { Delete, FlipHorizontal, RotateCw, } from 'lucide-react';
-import { deleteReference, } from '../storage';
+import { deleteReference, loadImageAsset } from '../storage';
 
 type ImageProps = {
     imgProps: ReferenceImage;
     onChange: (image: ReferenceImage) => void;
     reload: () => void;
+    onError: (message: string) => void;
 };
 
-export const Image = ({ imgProps: e, onChange, reload }: ImageProps) => {
+export const Image = ({ imgProps: e, onChange, reload, onError }: ImageProps) => {
     const [coords, setCoords] = useState({
         x: e.x,
         y: e.y,
     });
     const [filters, setFilters] = useState({ grayscale: e.grayscale, mirror: e.mirror, rotation: e.rotation });
+    const [source, setSource] = useState(e.src);
+    const [sourceError, setSourceError] = useState(false);
 
     const [isDragging, setIsDragging] = useState(false);
 
     const ref = useRef<HTMLDivElement>(null);
+
+    useEffect(() => {
+        let cancelled = false;
+        let objectUrl: string | undefined;
+
+        if (!e.imageAssetId) {
+            setSource(e.src);
+            setSourceError(false);
+            return;
+        }
+
+        setSource('');
+        setSourceError(false);
+        void loadImageAsset(e.imageAssetId).then((blob) => {
+            if (!blob) {
+                throw new Error(`No se encontró el archivo de imagen ${e.imageAssetId}.`);
+            }
+            const nextObjectUrl = URL.createObjectURL(blob);
+            if (cancelled) {
+                URL.revokeObjectURL(nextObjectUrl);
+                return;
+            }
+            objectUrl = nextObjectUrl;
+            setSource(nextObjectUrl);
+        }).catch((error: unknown) => {
+            console.error('No se pudo cargar la imagen.', error);
+            if (!cancelled) setSourceError(true);
+        });
+
+        return () => {
+            cancelled = true;
+            if (objectUrl) URL.revokeObjectURL(objectUrl);
+        };
+    }, [e.imageAssetId, e.src]);
 
     const offset = useRef({
         x: 0,
@@ -78,10 +115,14 @@ export const Image = ({ imgProps: e, onChange, reload }: ImageProps) => {
     }, [isDragging, e, onChange]);
 
 
-    const onDelete = () => {
-        deleteReference(e.id);
-        reload();
-
+    const onDelete = async () => {
+        try {
+            await deleteReference(e.id);
+            reload();
+        } catch (error) {
+            console.error('No se pudo eliminar el archivo de imagen.', error);
+            onError('No se pudo eliminar la imagen.');
+        }
     }
 
     return (
@@ -98,18 +139,23 @@ export const Image = ({ imgProps: e, onChange, reload }: ImageProps) => {
             }}
         >
             <div className="relative">
-                <img
+                {sourceError ? (
+                    <div role="alert" className="flex items-center justify-center bg-base-200 text-error" style={{ width: e.width, height: 200 }}>
+                        No se pudo cargar la imagen
+                    </div>
+                ) : <img
                     className='transition-all'
-                    src={e.src}
-                    width={300}
+                    src={source}
+                    width={e.width}
                     draggable={false}
                     style={{
+                        width: e.width,
                         userSelect: 'none',
                         pointerEvents: isDragging ? 'none' : 'auto',
                         transform: `rotate(${filters.rotation}deg) scaleX(${filters.mirror ? -1 : 1})`,
                         filter: `grayscale(${filters.grayscale ? 1 : 0})`,
                     }}
-                />
+                />}
 
                 <button
                     onPointerDown={(e) => e.stopPropagation()}
@@ -145,6 +191,17 @@ export const Image = ({ imgProps: e, onChange, reload }: ImageProps) => {
                         }} className='btn cursor-pointer btn-circle btn-sm btn-outline'>
                         <RotateCw className='w-4 h-4' />
                     </button>
+                    <input
+                        aria-label={`Tamaño de ${e.name}`}
+                        className="range range-xs range-primary max-w-24"
+                        type="range"
+                        min={100}
+                        max={900}
+                        step={25}
+                        value={e.width}
+                        onPointerDown={(event) => event.stopPropagation()}
+                        onChange={(event) => onChange({ ...e, width: Number(event.target.value) })}
+                    />
 
                 </div>
             </div>

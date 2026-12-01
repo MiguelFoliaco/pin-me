@@ -1,7 +1,74 @@
 import type { ReferenceImage } from './types'
 
 const STORAGE_KEY = 'pinme:references'
+const IMAGE_DATABASE = 'pinme:images'
+const IMAGE_STORE = 'assets'
 let memoryReferences: ReferenceImage[] = []
+
+interface ImageAssetRecord {
+    id: string
+    blob: Blob
+}
+
+function openImageDatabase(): Promise<IDBDatabase> {
+    return new Promise((resolve, reject) => {
+        if (typeof indexedDB === 'undefined') {
+            reject(new Error('IndexedDB no está disponible en este navegador.'))
+            return
+        }
+
+        const request = indexedDB.open(IMAGE_DATABASE, 1)
+        request.onupgradeneeded = () => {
+            request.result.createObjectStore(IMAGE_STORE, { keyPath: 'id' })
+        }
+        request.onsuccess = () => resolve(request.result)
+        request.onerror = () => reject(request.error ?? new Error('No se pudo abrir la base de imágenes.'))
+    })
+}
+
+export async function saveImageAsset(id: string, blob: Blob): Promise<void> {
+    const database = await openImageDatabase()
+    try {
+        await new Promise<void>((resolve, reject) => {
+            const transaction = database.transaction(IMAGE_STORE, 'readwrite')
+            transaction.objectStore(IMAGE_STORE).put({ id, blob } satisfies ImageAssetRecord)
+            transaction.oncomplete = () => resolve()
+            transaction.onerror = () => reject(transaction.error ?? new Error('No se pudo guardar la imagen.'))
+            transaction.onabort = () => reject(transaction.error ?? new Error('Se canceló el guardado de la imagen.'))
+        })
+    } finally {
+        database.close()
+    }
+}
+
+export async function loadImageAsset(id: string): Promise<Blob | undefined> {
+    const database = await openImageDatabase()
+    try {
+        return await new Promise<Blob | undefined>((resolve, reject) => {
+            const transaction = database.transaction(IMAGE_STORE, 'readonly')
+            const request = transaction.objectStore(IMAGE_STORE).get(id)
+            request.onsuccess = () => resolve((request.result as ImageAssetRecord | undefined)?.blob)
+            request.onerror = () => reject(request.error ?? new Error('No se pudo leer la imagen.'))
+        })
+    } finally {
+        database.close()
+    }
+}
+
+async function deleteImageAsset(id: string): Promise<void> {
+    const database = await openImageDatabase()
+    try {
+        await new Promise<void>((resolve, reject) => {
+            const transaction = database.transaction(IMAGE_STORE, 'readwrite')
+            transaction.objectStore(IMAGE_STORE).delete(id)
+            transaction.oncomplete = () => resolve()
+            transaction.onerror = () => reject(transaction.error ?? new Error('No se pudo eliminar la imagen.'))
+            transaction.onabort = () => reject(transaction.error ?? new Error('Se canceló la eliminación de la imagen.'))
+        })
+    } finally {
+        database.close()
+    }
+}
 
 function buildReferences(parsed: unknown): ReferenceImage[] {
     if (!Array.isArray(parsed)) {
@@ -28,8 +95,10 @@ function buildReferences(parsed: unknown): ReferenceImage[] {
             id: candidate.id,
             name: candidate.name,
             src: candidate.src,
+            imageAssetId: typeof candidate.imageAssetId === 'string' ? candidate.imageAssetId : undefined,
             createdAt: candidate.createdAt,
             note: candidate.note,
+            width: typeof candidate.width === 'number' ? candidate.width : 300,
             rotation: typeof candidate.rotation === 'number' ? candidate.rotation : 0,
             mirror: typeof candidate.mirror === 'boolean' ? candidate.mirror : false,
             grayscale: typeof candidate.grayscale === 'boolean' ? candidate.grayscale : false,
@@ -40,6 +109,27 @@ function buildReferences(parsed: unknown): ReferenceImage[] {
 
         return accumulator
     }, [])
+}
+
+export async function migrateLegacyImageSources(images: ReferenceImage[]): Promise<ReferenceImage[]> {
+    const migrated: ReferenceImage[] = []
+
+    for (const image of images) {
+        if (!image.src.startsWith('data:image/')) {
+            migrated.push(image)
+            continue
+        }
+
+        const response = await fetch(image.src)
+        if (!response.ok) {
+            throw new Error(`No se pudo migrar la imagen "${image.name}".`)
+        }
+
+        await saveImageAsset(image.id, await response.blob())
+        migrated.push({ ...image, src: '', imageAssetId: image.id })
+    }
+
+    return migrated
 }
 
 function isStorageQuotaError(error: unknown): boolean {
@@ -111,10 +201,16 @@ export function updateRefermces(image: ReferenceImage): void {
     saveReferences(references)
 }
 
-export function deleteReference(id: string): void {
+export async function deleteReference(id: string): Promise<void> {
     const references = loadReferences()
     const index = references.findIndex((ref) => ref.id === id)
     if (index === -1) return
+    const imageAssetId = references[index].imageAssetId
     references.splice(index, 1)
-    saveReferences(references)
+    if (!saveReferences(references)) {
+        throw new Error('No se pudo guardar la eliminación de la referencia.')
+    }
+    if (imageAssetId) {
+        await deleteImageAsset(imageAssetId)
+    }
 }
